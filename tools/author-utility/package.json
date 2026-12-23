@@ -1,0 +1,15 @@
+{
+  "name": "author-utility",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Local authoring utility for AEM author: JSON-LD, meta tags, page moves, bulk publish, with backups and Claude. Never deployed.",
+  "type": "module",
+  "scripts": {
+    "start": "node --use-system-ca server.mjs",
+    "test": "node test/jsonld.test.mjs && node test/sheets.test.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "pdfjs-dist": "^4.10.38"
+  }
+}

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Author utility</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Author utility</h1>
+    <div class="row top-right"><div id="status" class="status" aria-live="polite">Checking connections…</div><button type="button" id="claude-toggle" aria-expanded="false" aria-controls="claude-panel">✦ Ask Claude</button></div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Tasks">
+    <button role="tab" data-tab="start" aria-selected="true">Start</button>
+    <button role="tab" data-tab="jsonld">JSON-LD</button>
+    <button role="tab" data-tab="meta">Meta tags</button>
+    <button role="tab" data-tab="move">Page path</button>
+    <button role="tab" data-tab="publish">Publish / unpublish</button>
+    <button role="tab" data-tab="info">Page info &amp; checks</button>
+    <button role="tab" data-tab="changes">Changes &amp; backups</button>
+  </nav>
+
+  <main>
+    <section id="tab-start" class="panel" role="tabpanel">
+      <h2>Before you start</h2>
+      <ol class="steps">
+        <li><strong>AEM token</strong>: AEM Developer Console &gt; Integrations &gt; Local token &gt; copy the <code>accessToken</code> value. It expires after 24 hours.
+          <label for="aem-token">Paste the new AEM token</label>
+          <div class="row"><input id="aem-token" type="password" autocomplete="off" spellcheck="false"><button id="save-token" type="button" class="primary">Save token</button><button id="reload-token" type="button">Reload from files</button></div></li>
+        <li><strong>Claude</strong> (optional, for the Ask Claude tab): an API key from the Claude Console (platform.claude.com &gt; API keys, starts with <code>sk-ant-</code>). A claude.ai or Claude Code login does not work here.
+          <label for="claude-key">Paste the Claude API key</label>
+          <div class="row"><input id="claude-key" type="password" autocomplete="off" spellcheck="false"><button id="save-key" type="button" class="primary">Save key</button><button id="check-again" type="button">Check again</button></div>
+          <p class="hint">Saved only on this computer in <code>tools/author-utility/.secrets.env</code> (not in git, never shown again).</p></li>
+        <li><strong>Session</strong>: before each change, a full copy of the page is saved on this computer and a small change record (old and new values) in DAM
+          (<code id="backup-folder"></code>/&lt;session&gt;). <button id="start-session" type="button" class="primary">Start session</button></li>
+      </ol>
+      <div id="start-out"></div>
+      <h3>How changes work</h3>
+      <p>Each tab first makes a <strong>preview</strong> (old value, new value, checks). Nothing is saved until you press <strong>Apply</strong>.
+        Before applying you can download a package of the pages as they are now. Every saved change can be undone from <em>Changes &amp; backups</em>.
+        While a change runs, each step is shown live; at the end you get a report of everything that changed, with <em>Everything is good and correct</em> (downloads one package of all changed pages to this computer; nothing heavy stays in AEM) and <em>Undo these changes</em>.</p>
+    </section>
+
+    <section id="tab-jsonld" class="panel" role="tabpanel" hidden>
+      <h2>JSON-LD</h2>
+      <p class="hint">A page keeps one JSON-LD object with a <code>@graph</code>. New schemas are <strong>merged</strong>: a schema of the same type (or the same <code>@id</code>) is updated, others are added, and nothing already there is removed.</p>
+      <label for="ld-pages">Pages (one per line: stage, live or author address)</label>
+      <textarea id="ld-pages" rows="4" placeholder="https://stagenew.tata.cars/en-in/investors/contacts"></textarea>
+      <fieldset class="choice">
+        <legend>Schemas to add or update on these pages (choose any)</legend>
+        <p class="hint">No JSON-LD on the page yet? A new <code>@graph</code> is created, so more schemas can be added to it later.</p>
+        <label><input type="checkbox" name="ld-part" value="faq"> <strong>FAQ</strong>: from the accordion questions and answers on the page</label>
+        <label><input type="checkbox" name="ld-part" value="breadcrumb"> <strong>Breadcrumb</strong>: Home › parent pages › this page, from the page path (empty group folders left out)</label>
+        <label><input type="checkbox" name="ld-part" value="webpage"> <strong>WebPage</strong>: url, name and description from the page title and description (an existing AboutPage, ContactPage… keeps its type)</label>
+        <label><input type="checkbox" name="ld-part" value="schema"> <strong>Any other schema</strong>: Organization, Article, Product, Video, Event, Dealer… (paste or pick a template)</label>
+      </fieldset>
+      <div id="ld-faq-box" hidden>
+        <h3>FAQ</h3>
+        <p class="hint">Optional: press this to see the questions found and untick accordions that are not FAQs. Without it, every accordion question is used.</p>
+        <button type="button" id="ld-find-faq">Find FAQs on these pages</button>
+        <div id="ld-faq-out"></div>
+      </div>
+      <div id="ld-schema-box" hidden>
+        <h3>Your schema</h3>
+        <label for="ld-template">Start from a template</label>
+        <select id="ld-template"><option value="">Choose…</option></select>
+        <label for="ld-schema">Schema: one object, an array, or a <code>@graph</code>. Placeholders filled per page: <code>{{url}}</code> <code>{{title}}</code> <code>{{description}}</code> <code>{{sitePath}}</code></label>
+        <textarea id="ld-schema" rows="12" spellcheck="false" class="code"></textarea>
+        <div class="row"><button type="button" id="ld-format">Format JSON</button></div>
+      </div>
+      <div class="row"><button type="button" class="primary" id="ld-preview">Preview</button></div>
+    </section>
+
+    <section id="tab-meta" class="panel" role="tabpanel" hidden>
+      <h2>Meta tags (title and description)</h2>
+      <div class="grid2">
+        <div>
+          <h3>One page</h3>
+          <label for="meta-page">Page</label><input id="meta-page" type="text">
+          <div class="row"><button type="button" id="meta-load">Load current values</button></div>
+          <label for="meta-title">Title <span id="meta-title-count" class="count"></span></label><input id="meta-title" type="text">
+          <label for="meta-desc">Description <span id="meta-desc-count" class="count"></span></label><textarea id="meta-desc" rows="3"></textarea>
+          <div class="row"><button type="button" class="primary" id="meta-preview-one">Preview</button></div>
+        </div>
+        <div>
+          <h3>Many pages</h3>
+          <p class="hint">Columns in this order: <strong>page path</strong>, <strong>title</strong>, <strong>description</strong> (a header row is fine). Leave a cell empty to keep that value. Page path can be /en-in/..., a stage or live URL, or /content/...</p>
+          <label for="meta-file">Upload Excel (.xlsx), CSV or PDF</label>
+          <input id="meta-file" type="file" accept=".xlsx,.csv,.pdf">
+          <p class="row">Download a sample: <a href="/api/sample?format=xlsx" download>Excel</a> <a href="/api/sample?format=csv" download>CSV</a></p>
+          <div id="meta-file-out" aria-live="polite"></div>
+          <label for="meta-bulk">Rows to preview (filled from the file; you can also paste from Excel or edit here)</label>
+          <textarea id="meta-bulk" rows="10" class="code" spellcheck="false"></textarea>
+          <div class="row"><button type="button" class="primary" id="meta-preview-bulk">Preview</button></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-move" class="panel" role="tabpanel" hidden>
+      <h2>Page path (move or rename)</h2>
+      <p class="hint">One move per line: <code>old address</code> then <code>new address</code> (space or tab between). The new parent must exist. The page is unpublished at the old address, moved, and republished at the new one if it was live. AEM rewrites links on pages that point to it; republish those afterwards. Remember the redirect sheet.</p>
+      <label for="move-list">Moves</label>
+      <textarea id="move-list" rows="6" class="code" spellcheck="false" placeholder="/en-in/investors/old-name   /en-in/investors/group/new-name"></textarea>
+      <div class="row"><button type="button" class="primary" id="move-preview">Preview</button></div>
+    </section>
+
+    <section id="tab-publish" class="panel" role="tabpanel" hidden>
+      <h2>Publish / unpublish</h2>
+      <label for="pub-pages">Pages (one per line)</label>
+      <textarea id="pub-pages" rows="8"></textarea>
+      <div class="row">
+        <button type="button" class="primary" data-pub="Activate">Preview publish</button>
+        <button type="button" class="danger" data-pub="Deactivate">Preview unpublish</button>
+      </div>
+    </section>
+
+    <section id="tab-info" class="panel" role="tabpanel" hidden>
+      <h2>Page info &amp; checks</h2>
+      <div class="grid2">
+        <div>
+          <label for="info-page">Page</label><input id="info-page" type="text">
+          <div class="row"><button type="button" id="info-go" class="primary">Page info (author)</button><button type="button" id="stage-go">Check on stage</button></div>
+        </div>
+        <div>
+          <label for="sitemap-prefix">Sitemap check: site path prefix</label><input id="sitemap-prefix" type="text" value="/en-in/investors">
+          <div class="row"><button type="button" id="sitemap-go">Check /sitemap-new.xml</button></div>
+        </div>
+      </div>
+      <div id="info-out"></div>
+    </section>
+
+
+    <section id="tab-changes" class="panel" role="tabpanel" hidden>
+      <h2>Changes &amp; backups</h2>
+      <div id="journal-out"></div>
+      <div class="row"><button type="button" class="primary" id="finish">Everything is good and correct: download the package</button></div>
+      <h3>Earlier sessions on this machine</h3>
+      <div id="history-out"></div>
+    </section>
+
+    <section id="plans" class="plans" aria-label="Plans" hidden>
+      <h2>Plan to review</h2>
+      <div id="plan-out"></div>
+    </section>
+  </main>
+
+  <aside id="claude-panel" class="claude-panel" aria-label="Ask Claude" hidden>
+    <div class="row"><h2>Ask Claude</h2><button type="button" id="claude-close" aria-label="Close Claude">✕</button></div>
+    <p class="hint">Works on the tab you are on: Claude sees the tab and the pages you typed there. It can read pages and <strong>prepare</strong> plans; only your Apply saves.</p>
+    <div id="chat-log" class="chat" aria-live="polite"></div>
+    <label for="chat-input">Message</label>
+    <textarea id="chat-input" rows="3" placeholder="Add FAQ and breadcrumb schema to these pages"></textarea>
+    <div class="row"><button type="button" class="primary" id="chat-send">Send</button><button type="button" id="chat-reset">New conversation</button></div>
+  </aside>
+
+  <dialog id="modal">
+    <form method="dialog" class="modal">
+      <h2 id="modal-title"></h2>
+      <div id="modal-body"></div>
+      <div id="modal-actions" class="row"></div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
