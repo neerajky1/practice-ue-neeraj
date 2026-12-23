@@ -1,10 +1,12 @@
 /* eslint-disable no-console */
 /*
  * Author utility: a local web app for AEM author (JSON-LD, meta tags, page moves, bulk publish,
- * stage and sitemap checks) with Claude. Local only, never deployed.
+ * stage and sitemap checks) with Claude.
  *   cd tools/author-utility && npm install && npm start   ->  http://localhost:4600
- * It listens on 127.0.0.1 only, accepts writes only from its own page (custom header + Host check),
- * and keeps the AEM token and the Claude key on the server side.
+ * The page also works from the site (aem.page / aem.live, public/ only): it then calls this server
+ * on the author's computer. The server listens on 127.0.0.1 only, answers only its own page and
+ * the site origins in APP_ORIGINS (custom header + Host + Origin checks), and keeps the AEM token,
+ * the stage login and the Claude key on this computer.
  */
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -24,6 +26,10 @@ const STATIC = new Map([
   ['/app.css', ['app.css', 'text/css; charset=utf-8']],
 ]);
 const ALLOWED_HOSTS = new Set([`localhost:${config.port}`, `127.0.0.1:${config.port}`]);
+// site pages that may call this server: any branch of these repos on aem.page / aem.live
+const APP_ORIGINS = /^https:\/\/[a-z0-9-]+--(?:practice-ue-neeraj--neerajky1|pv-ev-website-adobe-eds--tmlconnected)\.aem\.(?:page|live)$/;
+// more origins, comma separated (e.g. a team host): EXTRA_APP_ORIGINS in .secrets.env
+const EXTRA_ORIGINS = new Set(String(process.env.EXTRA_APP_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean));
 // a 20 MB upload arrives base64-encoded (about 27 MB)
 const MAX_BODY = 30 * 1024 * 1024;
 
@@ -127,10 +133,39 @@ function sendSample(res, format) {
   res.end(xlsx ? sampleXlsx() : sampleCsv());
 }
 
+/** True for the utility's own page or an allowed site page; false for any other website. */
+function originAllowed(origin) {
+  if (!origin) return true;
+  if (ALLOWED_HOSTS.has(origin.replace(/^http:\/\//, ''))) return true;
+  return APP_ORIGINS.test(origin) || EXTRA_ORIGINS.has(origin);
+}
+
+/** CORS headers for a site page that calls this server (Chrome local network access included). */
+function allowSitePage(req, res) {
+  const { origin } = req.headers;
+  if (!origin || ALLOWED_HOSTS.has(origin.replace(/^http:\/\//, ''))) return;
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Author-Utility');
+  res.setHeader('Access-Control-Allow-Private-Network', 'true');
+  res.setHeader('Access-Control-Max-Age', '600');
+}
+
 /** Handles one request. */
 async function handle(req, res) {
   if (!ALLOWED_HOSTS.has(req.headers.host)) {
     send(res, 403, { error: `Open the utility at http://localhost:${config.port}` });
+    return;
+  }
+  if (!originAllowed(req.headers.origin)) {
+    send(res, 403, { error: 'This website may not use the author utility.' });
+    return;
+  }
+  allowSitePage(req, res);
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
     return;
   }
   const url = new URL(req.url, `http://${req.headers.host}`);

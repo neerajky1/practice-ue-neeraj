@@ -1,9 +1,15 @@
 /*
- * Browser side of the author utility. Talks only to the local server (/api/...); the server holds
- * the AEM token and the Claude key. Every text from AEM or Claude is rendered with textContent.
+ * Browser side of the author utility. Talks only to the server on this computer (/api/...), also
+ * when opened from aem.page / aem.live; the server holds the AEM token, stage login and Claude key.
+ * Every text from AEM or Claude is rendered with textContent.
  */
 
 /* ---- Constants ------------------------------------------------------------------------------- */
+
+// the server runs on the author's computer; a page opened from aem.page / aem.live calls it there
+const LOCAL = /^(?:localhost|127\.0\.0\.1)$/.test(window.location.hostname);
+const SERVER = LOCAL ? '' : 'http://localhost:4600';
+const NO_SERVER = 'The author utility is not running on this computer. In tools/author-utility run "npm start", then press Check again. Chrome may ask to allow access to apps on this device: allow it.';
 
 // templates for "Any other schema"; REPLACE_ME marks what the author must fill (blocked on save)
 const SCHEMA_TEMPLATES = new Map([
@@ -83,10 +89,15 @@ function h(tag, attrs = {}, ...children) {
   return el;
 }
 
-/** Calls the local server. */
+/** Calls the local server (on this computer, also when the page is opened from aem.live). */
 async function api(path, body) {
   const options = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Author-Utility': '1' }, body: JSON.stringify(body) };
-  const res = await fetch(path, options);
+  let res;
+  try {
+    res = await fetch(SERVER + path, options);
+  } catch {
+    throw new Error(NO_SERVER);
+  }
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
   return json;
@@ -226,7 +237,7 @@ function downloadLink(file, label) {
   return h(
     'p',
     {},
-    h('a', { href: `/api/download?file=${encodeURIComponent(file)}`, download: file, class: 'download' }, `⬇ Download ${label}`),
+    h('a', { href: `${SERVER}/api/download?file=${encodeURIComponent(file)}`, download: file, class: 'download' }, `⬇ Download ${label}`),
     h('br'),
     h('span', { class: 'hint' }, `Saved on this computer: tools/author-utility/backups/${state.session?.id}/${file}. It is not kept in AEM.`),
   );
@@ -658,6 +669,8 @@ function initTabs() {
   }));
 }
 
+// links to the server (sample files) go to this computer too
+document.querySelectorAll('a[href^="/api/"]').forEach((link) => { link.href = SERVER + link.getAttribute('href'); });
 initTabs();
 initJsonLd();
 initMeta();

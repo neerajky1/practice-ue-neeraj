@@ -6,3 +6,10 @@ package.json
 package-lock.json
 test/*
 _*
+
+# author utility: only its page (public/) is served; the server code stays on the author's computer
+tools/author-utility/lib/
+tools/author-utility/server.mjs
+tools/author-utility/test/
+tools/author-utility/backups/
+tools/author-utility/node_modules/
